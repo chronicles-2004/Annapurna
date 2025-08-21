@@ -1,230 +1,251 @@
-const { useEffect, useMemo, useState } = React;
+import React, { useState, useEffect, useMemo } from "react";
 
-// Storage helpers
-const STORAGE_KEY = 'khaddo-sathi:v1';
-const loadState = () => {
-	try {
-		const raw = localStorage.getItem(STORAGE_KEY);
-		if (!raw) return null;
-		return JSON.parse(raw);
-	} catch { return null; }
-};
-const saveState = (state) => {
-	try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch {}
-};
+const API_BASE = "http://localhost:4000"; // backend server
 
-// Types
-// Listing: { id, donorName, orgType, contact, location, foodType, quantity, expiresAt, notes, status, assignedTo }
-
-const nowIso = () => new Date().toISOString();
-const uid = () => Math.random().toString(36).slice(2) + Date.now().toString(36);
-
-function App() {
-	const [tab, setTab] = useState('donor');
-	const [data, setData] = useState(() => loadState() || { listings: [], volunteers: [], recipients: [] });
-
-	useEffect(() => { saveState(data); }, [data]);
-
-	const addListing = (listing) => {
-		setData((d) => ({ ...d, listings: [{ ...listing, id: uid(), status: 'open', createdAt: nowIso() }, ...d.listings] }));
-	};
-
-	const updateListing = (id, patch) => {
-		setData((d) => ({
-			...d,
-			listings: d.listings.map((l) => (l.id === id ? { ...l, ...patch } : l))
-		}));
-	};
-
-	const openListings = useMemo(() => data.listings.filter((l) => l.status === 'open'), [data.listings]);
-	const claimedListings = useMemo(() => data.listings.filter((l) => l.status === 'claimed'), [data.listings]);
-	const completedListings = useMemo(() => data.listings.filter((l) => l.status === 'completed'), [data.listings]);
-
-	return (
-		<div className="container">
-			<header>
-				<div className="brand">
-					<div className="logo" />
-					<h1>Khaddo <span>Sathi</span></h1>
-				</div>
-				<nav className="tabs" role="tablist" aria-label="Views">
-					<button className="tab" aria-selected={tab==='donor'} onClick={() => setTab('donor')}>Donor</button>
-					<button className="tab" aria-selected={tab==='volunteer'} onClick={() => setTab('volunteer')}>Volunteer</button>
-					<button className="tab" aria-selected={tab==='admin'} onClick={() => setTab('admin')}>Admin</button>
-				</nav>
-			</header>
-
-			{tab === 'donor' && (
-				<DonorView onAdd={addListing} listings={data.listings} />
-			)}
-			{tab === 'volunteer' && (
-				<VolunteerView openListings={openListings} claimedListings={claimedListings} onClaim={(id, name) => updateListing(id, { status: 'claimed', assignedTo: name })} onComplete={(id) => updateListing(id, { status: 'completed', completedAt: nowIso() })} />
-			)}
-			{tab === 'admin' && (
-				<AdminView all={data.listings} onReset={() => setData({ listings: [], volunteers: [], recipients: [] })} onUnclaim={(id) => updateListing(id, { status: 'open', assignedTo: undefined })} />
-			)}
-		</div>
-	);
+function nowIso() {
+  return new Date().toISOString();
 }
 
 function DonorView({ onAdd, listings }) {
-	const [form, setForm] = useState({ donorName: '', orgType: 'Hotel', contact: '', location: '', foodType: '', quantity: '', expiresAt: '', notes: '' });
-	const submit = (e) => {
-		e.preventDefault();
-		if (!form.donorName || !form.contact || !form.location || !form.foodType || !form.quantity) return;
-		onAdd(form);
-		setForm({ donorName: '', orgType: 'Hotel', contact: '', location: '', foodType: '', quantity: '', expiresAt: '', notes: '' });
-	};
-	return (
-		<div className="grid">
-			<section className="panel col-4">
-				<h3 style={{marginTop:0}}>Offer Food</h3>
-				<form onSubmit={submit}>
-					<label>Donor Name</label>
-					<input value={form.donorName} onChange={(e)=>setForm({...form, donorName:e.target.value})} placeholder="Hotel/Canteen Name" />
-					<div className="row">
-						<div>
-							<label>Organization Type</label>
-							<select value={form.orgType} onChange={(e)=>setForm({...form, orgType:e.target.value})}>
-								<option>Hotel</option>
-								<option>Canteen</option>
-								<option>Restaurant</option>
-								<option>Bakery</option>
-							</select>
-						</div>
-						<div>
-							<label>Contact</label>
-							<input value={form.contact} onChange={(e)=>setForm({...form, contact:e.target.value})} placeholder="Phone or Email" />
-						</div>
-					</div>
-					<label>Pickup Location</label>
-					<input value={form.location} onChange={(e)=>setForm({...form, location:e.target.value})} placeholder="Address" />
-					<label>Food Type</label>
-					<input value={form.foodType} onChange={(e)=>setForm({...form, foodType:e.target.value})} placeholder="Cooked rice, bread, etc." />
-					<div className="row">
-						<div>
-							<label>Quantity</label>
-							<input value={form.quantity} onChange={(e)=>setForm({...form, quantity:e.target.value})} placeholder="e.g., 40 meals" />
-						</div>
-						<div>
-							<label>Expires At</label>
-							<input type="datetime-local" value={form.expiresAt} onChange={(e)=>setForm({...form, expiresAt:e.target.value})} />
-						</div>
-					</div>
-					<label>Notes</label>
-					<textarea value={form.notes} onChange={(e)=>setForm({...form, notes:e.target.value})} placeholder="Allergens, packaging, etc." />
-					<div className="spacer" />
-					<button className="btn" type="submit">Publish Listing</button>
-				</form>
-			</section>
+  const [form, setForm] = useState({
+    foodType: "",
+    quantity: "",
+    location: "",
+    contact: "",
+  });
 
-			<section className="panel col-8">
-				<h3 style={{marginTop:0}}>Your Recent Listings</h3>
-				<div className="list">
-					{listings.length === 0 && <div className="muted">No listings yet. Submit the form to add one.</div>}
-					{listings.slice(0, 12).map((l) => (
-						<div className="item" key={l.id}>
-							<h4>{l.foodType} <span className="muted">• {l.quantity}</span></h4>
-							<div className="badges">
-								<span className={`badge ${l.status==='completed'?'success':l.status==='claimed'?'warn':''}`}>{l.status}</span>
-								{l.assignedTo && <span className="badge">Assigned: {l.assignedTo}</span>}
-								{l.expiresAt && <span className="badge danger">Expires: {new Date(l.expiresAt).toLocaleString()}</span>}
-							</div>
-							<div className="muted">Pickup: {l.location} • Contact: {l.contact}</div>
-							{l.notes && <div className="muted">Notes: {l.notes}</div>}
-						</div>
-					))}
-				</div>
-			</section>
-		</div>
-	);
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    if (!form.foodType || !form.quantity || !form.location || !form.contact) return;
+    await onAdd({
+      ...form,
+      createdAt: nowIso(),
+      status: "open",
+      assignedTo: null,
+      completedAt: null,
+    });
+    setForm({ foodType: "", quantity: "", location: "", contact: "" });
+  };
+
+  return (
+    <div>
+      <h2 className="text-xl font-bold mb-2">Donate Food</h2>
+      <form onSubmit={handleSubmit} className="space-y-2">
+        <input
+          className="border p-2 w-full"
+          placeholder="Food type"
+          value={form.foodType}
+          onChange={(e) => setForm({ ...form, foodType: e.target.value })}
+        />
+        <input
+          className="border p-2 w-full"
+          placeholder="Quantity"
+          value={form.quantity}
+          onChange={(e) => setForm({ ...form, quantity: e.target.value })}
+        />
+        <input
+          className="border p-2 w-full"
+          placeholder="Pickup location"
+          value={form.location}
+          onChange={(e) => setForm({ ...form, location: e.target.value })}
+        />
+        <input
+          className="border p-2 w-full"
+          placeholder="Contact number"
+          value={form.contact}
+          onChange={(e) => setForm({ ...form, contact: e.target.value })}
+        />
+        <button className="bg-green-500 text-white p-2 rounded" type="submit">
+          Add Listing
+        </button>
+      </form>
+
+      <h3 className="mt-4 font-semibold">Your Listings</h3>
+      <ul>
+        {listings.map((l) => (
+          <li key={l._id} className="border p-2 mt-1">
+            {l.foodType} ({l.quantity}) - {l.status}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
 }
 
 function VolunteerView({ openListings, claimedListings, onClaim, onComplete }) {
-	const [name, setName] = useState('');
-	return (
-		<div className="grid">
-			<section className="panel col-4">
-				<h3 style={{marginTop:0}}>Volunteer</h3>
-				<label>Your Name</label>
-				<input value={name} onChange={(e)=>setName(e.target.value)} placeholder="Enter your name" />
-				<div className="spacer" />
-				<div className="muted">Claim an open listing to pick up and deliver.</div>
-			</section>
-			<section className="panel col-8">
-				<h3 style={{marginTop:0}}>Open Listings</h3>
-				<div className="list">
-					{openListings.length === 0 && <div className="muted">No open listings.</div>}
-					{openListings.map((l) => (
-						<div className="item" key={l.id}>
-							<h4>{l.foodType} <span className="muted">• {l.quantity}</span></h4>
-							<div className="muted">From: {l.donorName} ({l.orgType}) • Pickup: {l.location}</div>
-							<div className="inline">
-								<button className="btn" onClick={() => name && onClaim(l.id, name)} disabled={!name}>Claim</button>
-								{!name && <span className="muted">Enter your name to claim.</span>}
-							</div>
-						</div>
-					))}
-				</div>
-				<div className="divider"></div>
-				<h3>Claimed by Volunteers</h3>
-				<div className="list">
-					{claimedListings.length === 0 && <div className="muted">Nothing claimed yet.</div>}
-					{claimedListings.map((l) => (
-						<div className="item" key={l.id}>
-							<h4>{l.foodType} <span className="muted">• {l.quantity}</span></h4>
-							<div className="badges">
-								<span className="badge warn">Claimed by {l.assignedTo}</span>
-							</div>
-							<div className="inline">
-								<button className="btn secondary" onClick={() => onComplete(l.id)}>Mark Completed</button>
-							</div>
-						</div>
-					))}
-				</div>
-			</section>
-		</div>
-	);
+  const [name, setName] = useState("");
+
+  return (
+    <div>
+      <h2 className="text-xl font-bold mb-2">Volunteer Dashboard</h2>
+      <input
+        className="border p-2 mb-2 w-full"
+        placeholder="Your name"
+        value={name}
+        onChange={(e) => setName(e.target.value)}
+      />
+
+      <h3 className="font-semibold">Available Listings</h3>
+      {openListings.map((l) => (
+        <div key={l._id} className="border p-2 mb-2">
+          {l.foodType} ({l.quantity}) at {l.location}
+          <button
+            className="ml-2 bg-blue-500 text-white px-2 rounded"
+            onClick={() => onClaim(l._id, name)}
+            disabled={!name}
+          >
+            Claim
+          </button>
+        </div>
+      ))}
+
+      <h3 className="font-semibold mt-4">Your Claimed Listings</h3>
+      {claimedListings
+        .filter((l) => l.assignedTo === name)
+        .map((l) => (
+          <div key={l._id} className="border p-2 mb-2">
+            {l.foodType} ({l.quantity}) → Deliver to {l.location}
+            <button
+              className="ml-2 bg-green-500 text-white px-2 rounded"
+              onClick={() => onComplete(l._id)}
+            >
+              Complete
+            </button>
+          </div>
+        ))}
+    </div>
+  );
 }
 
-function AdminView({ all, onReset, onUnclaim }) {
-	const totals = useMemo(() => ({
-		open: all.filter(l=>l.status==='open').length,
-		claimed: all.filter(l=>l.status==='claimed').length,
-		completed: all.filter(l=>l.status==='completed').length,
-	}), [all]);
-	return (
-		<div className="grid">
-			<section className="panel col-12">
-				<h3 style={{marginTop:0}}>System Overview</h3>
-				<div className="inline" style={{gap:12}}>
-					<span className="badge">Open: {totals.open}</span>
-					<span className="badge warn">Claimed: {totals.claimed}</span>
-					<span className="badge success">Completed: {totals.completed}</span>
-					<button className="btn secondary right" onClick={onReset}>Reset All Data</button>
-				</div>
-				<div className="divider"></div>
-				<div className="list">
-					{all.length === 0 && <div className="muted">No data yet.</div>}
-					{all.map((l) => (
-						<div className="item" key={l.id}>
-							<h4>{l.foodType} <span className="muted">• {l.quantity}</span></h4>
-							<div className="badges">
-								<span className={`badge ${l.status==='completed'?'success':l.status==='claimed'?'warn':''}`}>{l.status}</span>
-								{l.assignedTo && <span className="badge">{l.assignedTo}</span>}
-							</div>
-							<div className="inline right">
-								{l.status==='claimed' && <button className="btn secondary" onClick={()=>onUnclaim(l.id)}>Unclaim</button>}
-							</div>
-						</div>
-					))}
-				</div>
-			</section>
-		</div>
-	);
+function AdminView({ all, onUnclaim }) {
+  return (
+    <div>
+      <h2 className="text-xl font-bold mb-2">Admin Dashboard</h2>
+      {all.map((l) => (
+        <div key={l._id} className="border p-2 mb-2">
+          {l.foodType} - {l.status}
+          {l.assignedTo && (
+            <span className="ml-2">[Volunteer: {l.assignedTo}]</span>
+          )}
+          {l.status === "claimed" && (
+            <button
+              className="ml-2 bg-red-500 text-white px-2 rounded"
+              onClick={() => onUnclaim(l._id)}
+            >
+              Unclaim
+            </button>
+          )}
+        </div>
+      ))}
+    </div>
+  );
 }
 
-const root = ReactDOM.createRoot(document.getElementById('root'));
-root.render(<App />);
+export default function App() {
+  const [tab, setTab] = useState("donor");
+  const [listings, setListings] = useState([]);
 
+  // Load from backend
+  useEffect(() => {
+    fetch(`${API_BASE}/listings`)
+      .then((res) => res.json())
+      .then(setListings)
+      .catch(console.error);
+  }, []);
 
+  // Add new listing
+  const addListing = async (listing) => {
+    const res = await fetch(`${API_BASE}/listings`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(listing),
+    });
+    const newListing = await res.json();
+    setListings((prev) => [newListing, ...prev]);
+  };
+
+  // Update listing
+  const updateListing = async (id, patch) => {
+    const res = await fetch(`${API_BASE}/listings/${id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(patch),
+    });
+    const updated = await res.json();
+    setListings((prev) => prev.map((l) => (l._id === id ? updated : l)));
+  };
+
+  // Delete listing (not heavily used, but kept for admin cleanup)
+  const deleteListing = async (id) => {
+    await fetch(`${API_BASE}/listings/${id}`, { method: "DELETE" });
+    setListings((prev) => prev.filter((l) => l._id !== id));
+  };
+
+  // Views
+  const openListings = useMemo(
+    () => listings.filter((l) => l.status === "open"),
+    [listings]
+  );
+  const claimedListings = useMemo(
+    () => listings.filter((l) => l.status === "claimed"),
+    [listings]
+  );
+  const completedListings = useMemo(
+    () => listings.filter((l) => l.status === "completed"),
+    [listings]
+  );
+
+  return (
+    <div className="p-4 max-w-2xl mx-auto">
+      <h1 className="text-2xl font-bold mb-4">Khaddo Sathi</h1>
+      <div className="flex space-x-2 mb-4">
+        <button
+          className={`p-2 rounded ${
+            tab === "donor" ? "bg-blue-500 text-white" : "bg-gray-200"
+          }`}
+          onClick={() => setTab("donor")}
+        >
+          Donor
+        </button>
+        <button
+          className={`p-2 rounded ${
+            tab === "volunteer" ? "bg-blue-500 text-white" : "bg-gray-200"
+          }`}
+          onClick={() => setTab("volunteer")}
+        >
+          Volunteer
+        </button>
+        <button
+          className={`p-2 rounded ${
+            tab === "admin" ? "bg-blue-500 text-white" : "bg-gray-200"
+          }`}
+          onClick={() => setTab("admin")}
+        >
+          Admin
+        </button>
+      </div>
+
+      {tab === "donor" && <DonorView onAdd={addListing} listings={listings} />}
+      {tab === "volunteer" && (
+        <VolunteerView
+          openListings={openListings}
+          claimedListings={claimedListings}
+          onClaim={(id, name) =>
+            updateListing(id, { status: "claimed", assignedTo: name })
+          }
+          onComplete={(id) =>
+            updateListing(id, { status: "completed", completedAt: nowIso() })
+          }
+        />
+      )}
+      {tab === "admin" && (
+        <AdminView
+          all={listings}
+          onUnclaim={(id) =>
+            updateListing(id, { status: "open", assignedTo: null })
+          }
+        />
+      )}
+    </div>
+  );
+}
